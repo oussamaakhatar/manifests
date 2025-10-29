@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Résumé Kubernetes - STC, PV, PVC, Gateway, etc.</title>
+  <style>
+    body {
+      font-family: "Segoe UI", Roboto, monospace;
+      background-color: #1e1e1e;
+      color: #e0e0e0;
+      margin: 40px;
+      line-height: 1.5;
+    }
+    h1, h2 {
+      color: #4fc3f7;
+    }
+    pre {
+      background-color: #2b2b2b;
+      border-radius: 8px;
+      padding: 16px;
+      overflow-x: auto;
+      border: 1px solid #444;
+    }
+    code {
+      color: #81d4fa;
+    }
+    hr {
+      border: none;
+      border-top: 2px dashed #555;
+      margin: 30px 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>📘 Résumé Kubernetes</h1>
+
+  <h2>STC :</h2>
+  <pre><code>apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-sc
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+  </code></pre>
+
+  <hr>
+
+  <h2>PV with Affinity :</h2>
+  <pre><code>apiVersion: v1
+kind: PersistentVolume
+metadata:
+ name: blue-pv-cka
+spec:
+ capacity:
+   storage: 100Mi
+ accessModes:
+   - ReadWriteOnce
+ persistentVolumeReclaimPolicy: Retain
+ storageClassName: blue-stc-cka
+ volumeMode: Filesystem
+ local:
+   path: /opt/blue-data-cka
+ nodeAffinity:
+   required:
+     nodeSelectorTerms:
+       - matchExpressions:
+           - key: kubernetes.io/hostname
+             operator: In
+             values:
+               - controlplane
+  </code></pre>
+
+  <pre><code>hostPath:
+  path: /opt/coconut-stc-cka01-str
+  type: DirectoryOrCreate
+  </code></pre>
+
+  <hr>
+
+  <h2>PVC :</h2>
+  <pre><code>apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+ name: blue-pvc-cka
+spec:
+ accessModes:
+   - ReadWriteOnce
+ volumeMode: Filesystem
+ resources:
+   requests:
+     storage: 50Mi
+ storageClassName: blue-stc-cka
+ volumeName: blue-pv-cka
+ selector:
+   matchLabels:
+     storage-tier: gold
+  </code></pre>
+
+  <hr>
+
+  <h2>GATEWAY :</h2>
+  <pre><code>apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: nginx-gateway
+spec:
+  gatewayClassName: nginx
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: All
+  </code></pre>
+
+  <h3>TLS :</h3>
+  <pre><code>apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: cka5673
+spec:
+  gatewayClassName: nginx
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: kodekloud.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: kodekloud-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+  </code></pre>
+
+  <hr>
+
+  <h2>HTTPRoute :</h2>
+  <pre><code>apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: web-route
+  namespace: default
+spec:
+  hostnames:
+  - cluster2-controlplane
+  parentRefs:
+  - name: web-gateway
+    kind: Gateway
+  rules:
+  - backendRefs:
+    - name: web-service
+      port: 80
+      weight: 80
+    - name: web-service-v2
+      port: 80
+      weight: 20
+  </code></pre>
+
+  <hr>
+
+  <h2>NetworkPolicy :</h2>
+  <pre><code>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress-to-nptest
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: np-test-1
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - protocol: TCP
+      port: 80
+  </code></pre>
+
+  <hr>
+
+  <h2>HPA :</h2>
+  <pre><code>apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: webapp-hpa
+  namespace: default
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: kkapp-deploy
+  minReplicas: 2
+  maxReplicas: 10
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50
+  </code></pre>
+
+  <hr>
+
+  <h2>VPA :</h2>
+  <pre><code>apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: analytics-vpa
+  namespace: default
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: analytics-deployment
+  updatePolicy:
+    updateMode: "Auto"
+  resourcePolicy:
+    containerPolicies:
+      - containerName: "*"
+        controlledResources: ["cpu", "memory"]
+  </code></pre>
+
+  <hr>
+
+  <h2>Ingress :</h2>
+  <pre><code>apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: world
+  namespace: world
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: world.universe.mine
+    http:
+      paths:
+      - backend:
+          service:
+            name: europe
+            port:
+              number: 80
+        path: /europe
+        pathType: Prefix
+      - backend:
+          service:
+            name: asia
+            port:
+              number: 80
+        path: /asia
+        pathType: Prefix
+annotations:
+  nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  </code></pre>
+
+</body>
+</html>
